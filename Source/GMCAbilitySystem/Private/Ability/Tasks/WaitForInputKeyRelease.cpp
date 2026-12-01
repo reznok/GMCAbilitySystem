@@ -49,7 +49,12 @@ void UGMCAbilityTask_WaitForInputKeyRelease::Activate()
 		{
 			const FInputActionValue ActionValue = GetLiveActionValue();
 
-			if (ActionValue.GetMagnitude() == 0)
+			// Released before activation while the ASC defers it: AncillaryTick ends the task when the deferral ends.
+			if (ActionValue.GetMagnitude() == 0 && AbilitySystemComponent->IsInputReleaseDeferred(Ability))
+			{
+				bReleaseDeferred = true;
+			}
+			else if (ActionValue.GetMagnitude() == 0)
 			{
 				UE_LOG(LogGMCAbilitySystem, Error, TEXT("UGMCAbilityTask_WaitForInputKeyRelease::Activate: EndOnStart!"));
 				// We'll want to immediately unbind the binding.
