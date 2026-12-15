@@ -11,6 +11,7 @@
 #include "Effects/GMCAbilityEffect.h"
 #include "Components/ActorComponent.h"
 #include "Utility/GMASBoundQueueV2.h"
+#include "Utility/GMASMoveResendBuffer.h"
 #include "Utility/GMASSyncedEvent.h"
 #include "GMCAbilityComponent.generated.h"
 
@@ -998,24 +999,39 @@ private:
 	
 	TArray<FInstancedStruct> QueuedTaskData;
 
-	struct FUnackedTaskData
-	{
-		FInstancedStruct Payload;
-		int32 Seq = 0;
-		double QueuedRealTime = 0.0;
-	};
+	static FString DescribeTaskDataPayload(const FInstancedStruct& Payload);
+	static FString DescribeOperationPayload(const FInstancedStruct& Payload);
 
-	// Client: payloads sent and not acknowledged yet, oldest first.
-	TArray<FUnackedTaskData> UnackedTaskData;
+	// Client: task payloads sent and not acknowledged yet. Key: TaskDataSeq. After 2 s the task heartbeat watchdog
+	// owns a payload that is still not acknowledged.
+	FGMASMoveResendBuffer TaskDataResendBuffer{TEXT("TaskResend"), 2.0, &DescribeTaskDataPayload};
+
+	// Client: ability activation operations sent and not acknowledged yet. Key: the OperationID. A copy that arrives
+	// later than 0.3 s can start the ability on the server after the client dropped its unconfirmed instance.
+	FGMASMoveResendBuffer OperationResendBuffer{TEXT("OpResend"), 0.3, &DescribeOperationPayload};
+
+	// Copies of the activation operations in OperationResendBuffer, same scheme as TaskDataResendA/B. The OperationID
+	// in the payload is the key. Read by the server only.
+	FInstancedStruct OperationResendA;
+	FInstancedStruct OperationResendB;
 
 	int32 LastIssuedTaskDataSeq = 0;
 
 	int32 TaskDataSeqBindIndex = -1;
 	int32 TaskDataResendASeqBindIndex = -1;
 	int32 TaskDataResendBSeqBindIndex = -1;
+	int32 OperationResendABindIndex = -1;
+	int32 OperationResendBBindIndex = -1;
 
 	// Client: writes the resend slots of the move about to be saved.
-	void FillTaskDataResendSlots();
+	void FillResendSlots();
+
+	// Server, remote client pawn: runs the resend copies of the move being executed, before the operation of the move.
+	void ServerProcessOperationResends(bool bFromMovementTick);
+
+	// Server, debug only: true when GMAS.Debug.DropServerClientOps ignores this operation in the move that first carries it.
+	bool ShouldDebugDropClientOperation(const FInstancedStruct& Operation);
+	int32 DebugDroppedOperationID = 0;
 
 	struct FMoveTaskData
 	{
