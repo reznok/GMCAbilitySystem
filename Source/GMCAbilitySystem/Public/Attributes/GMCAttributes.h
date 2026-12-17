@@ -132,8 +132,11 @@ struct GMCABILITYSYSTEM_API FAttribute : public FFastArraySerializerItem
 	// from the data asset in InstantiateAttributes). Deliberately NOT a UPROPERTY / not replicated: every side
 	// (server, client, replay) runs BindReplicationData->InstantiateAttributes from the same local data asset,
 	// so the mode is identical everywhere without replication. Default CombineIfUnchanged = legacy behaviour;
-	// see FAttributeData::ValueCombineMode for the AlwaysCombineOverwrite safety contract.
+	// see FAttributeData::ValueCombineMode for the safety contract.
 	EGMC_CombineMode ValueCombineMode = EGMC_CombineMode::CombineIfUnchanged;
+
+	// Mirrors FAttributeData::ValueValidationTolerance, same local-only contract as ValueCombineMode.
+	float ValueValidationTolerance = 0.f;
 
 	// Runtime mirror of FAttributeData::bStartFull. When set, Init() resolves InitialValue from
 	// the upper clamp instead of using the user-set value.

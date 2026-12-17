@@ -68,6 +68,33 @@ namespace
 }
 
 #if !UE_BUILD_SHIPPING
+namespace GMASAttrTickTrace
+{
+	// Diagnostic: one line per prediction tick of a player pawn, with the RawValue of the traced attribute before and after
+	// the tick and each modifier applied to it. Floats carry their bits: compare the [SV] and [CL] lines of one ts.
+	static TAutoConsoleVariable<FString> CVarTraceTag(
+		TEXT("BL.GMAS.TraceAttrTick"),
+		TEXT(""),
+		TEXT("Attribute tag traced per prediction tick of player pawns, floats with their bits (e.g. Attribute.Common.Stamina). Empty = off."),
+		ECVF_Default);
+
+	// Game thread only: the prediction tick of one component ends before the next one starts.
+	static const UGMC_AbilitySystemComponent* TickOwner = nullptr;
+	static FGameplayTag TickTag;
+	static FString TickModifiers;
+
+	static FString FloatBits(float Value)
+	{
+		return FString::Printf(TEXT("%.9g(%08X)"), Value, FMath::AsUInt(Value));
+	}
+
+	static FGameplayTag GetTracedTag()
+	{
+		const FString TagName = CVarTraceTag.GetValueOnGameThread();
+		return TagName.IsEmpty() ? FGameplayTag() : FGameplayTag::RequestGameplayTag(FName(*TagName), false);
+	}
+}
+
 namespace GMASOperationResendDebug {
 	static int32 DropServerClientOperations = 0;
 	static FAutoConsoleVariableRef CVarDropServerClientOperations(
@@ -159,8 +186,9 @@ static FAutoConsoleCommandWithWorld GBLDumpAttrBindMap(
 		UE_LOG(LogGMCAbilitySystem, Log, TEXT("[BLMoveEnqueue] --- Bound Float index -> attribute map (%s) ---"), *GetNameSafe(Pawn));
 		for (const FAttribute& Attr : ASC->BoundAttributes.Attributes)
 		{
-			UE_LOG(LogGMCAbilitySystem, Log, TEXT("[BLMoveEnqueue] Float[%d]=%s (Value), Float[%d]=%s (RawValue) [combineMode=%d]"),
-				Attr.BoundIndex, *Attr.Tag.ToString(), Attr.BoundIndex + 1, *Attr.Tag.ToString(), static_cast<int32>(Attr.ValueCombineMode));
+			UE_LOG(LogGMCAbilitySystem, Log, TEXT("[BLMoveEnqueue] Float[%d]=%s (Value), Float[%d]=%s (RawValue) [combineMode=%d tolerance=%g]"),
+				Attr.BoundIndex, *Attr.Tag.ToString(), Attr.BoundIndex + 1, *Attr.Tag.ToString(), static_cast<int32>(Attr.ValueCombineMode),
+				Attr.ValueValidationTolerance);
 		}
 	})
 );
@@ -175,20 +203,25 @@ void UGMC_AbilitySystemComponent::BindReplicationData()
 	// We sort our attributes alphabetically by tag so that it's deterministic.
 	for (auto& AttributeForBind : BoundAttributes.Attributes)
 	{
-		// Combine mode is per-attribute (FAttributeData::ValueCombineMode, default CombineIfUnchanged). An attribute
-		// that changes every prediction tick (e.g. Stamina drain/regen) and does NOT feed movement can opt into
-		// AlwaysCombineOverwrite to stop defeating GMC move-combining. Applied to both Value and RawValue.
+		// Combine mode and validation tolerance are per attribute (FAttributeData), applied to both Value and RawValue.
+		// See FAttributeData::ValueCombineMode and ValueValidationTolerance for when an attribute may change them.
 		AttributeForBind.BoundIndex = GMCMovementComponent->BindSinglePrecisionFloat(AttributeForBind.Value,
 			EGMC_PredictionMode::ServerAuth_Output_ClientValidated,
 			AttributeForBind.ValueCombineMode,
 			EGMC_SimulationMode::Periodic_Output,
 			EGMC_InterpolationFunction::TargetValue);
 
-		GMCMovementComponent->BindSinglePrecisionFloat(AttributeForBind.RawValue,
+		const int32 RawValueBoundIndex = GMCMovementComponent->BindSinglePrecisionFloat(AttributeForBind.RawValue,
 		EGMC_PredictionMode::ServerAuth_Output_ClientValidated,
 		AttributeForBind.ValueCombineMode,
 		EGMC_SimulationMode::Periodic_Output,
 		EGMC_InterpolationFunction::TargetValue);
+
+		if (AttributeForBind.ValueValidationTolerance > 0.f)
+		{
+			GMCMovementComponent->SetSinglePrecisionFloatValidationTolerance(AttributeForBind.BoundIndex, AttributeForBind.ValueValidationTolerance);
+			GMCMovementComponent->SetSinglePrecisionFloatValidationTolerance(RawValueBoundIndex, AttributeForBind.ValueValidationTolerance);
+		}
 	}
 	
 	// Granted Abilities
@@ -1251,6 +1284,19 @@ void UGMC_AbilitySystemComponent::GenPredictionTick(float DeltaTime)
 
 	const bool bReplaying = IsReplayingForGMASLogic();
 	BeginReplayPassIfNeeded(bReplaying);
+
+#if !UE_BUILD_SHIPPING
+	const FGameplayTag TracedTag = GMCMovementComponent->IsPlayerControlledPawn() ? GMASAttrTickTrace::GetTracedTag() : FGameplayTag();
+	const FAttribute* TracedAttributeIn = TracedTag.IsValid() ? GetAttributeByTag(TracedTag) : nullptr;
+	const float TracedRawIn = TracedAttributeIn ? TracedAttributeIn->RawValue : 0.f;
+	if (TracedAttributeIn)
+	{
+		GMASAttrTickTrace::TickOwner = this;
+		GMASAttrTickTrace::TickTag = TracedTag;
+		GMASAttrTickTrace::TickModifiers.Reset();
+	}
+#endif
+
 	if (!bReplaying)
 	{
 		ResolvePendingReplayStamps();
@@ -1362,6 +1408,21 @@ void UGMC_AbilitySystemComponent::GenPredictionTick(float DeltaTime)
 		}
 	}
 	CurrentReplayPhase = EGMASReplayPhase::None;
+
+#if !UE_BUILD_SHIPPING
+	if (TracedAttributeIn)
+	{
+		if (const FAttribute* TracedAttributeOut = GetAttributeByTag(TracedTag))
+		{
+			UE_LOG(LogGMCAbilitySystem, Log, TEXT("[AttrTick] [%s] replay=%d sub=%d ts=%.6f at=%.6f dt=%s raw=%s -> %s value=%s%s"),
+				HasAuthority() ? TEXT("SV") : TEXT("CL"), bReplaying ? 1 : 0, GMCMovementComponent->IsSubSteppedIteration() ? 1 : 0,
+				MoveTimestamp, ActionTimer, *GMASAttrTickTrace::FloatBits(DeltaTime), *GMASAttrTickTrace::FloatBits(TracedRawIn),
+				*GMASAttrTickTrace::FloatBits(TracedAttributeOut->RawValue), *GMASAttrTickTrace::FloatBits(TracedAttributeOut->Value),
+				*GMASAttrTickTrace::TickModifiers);
+		}
+		GMASAttrTickTrace::TickOwner = nullptr;
+	}
+#endif
 }
 
 void UGMC_AbilitySystemComponent::GenSimulationTick(float DeltaTime)
@@ -1602,6 +1663,7 @@ void UGMC_AbilitySystemComponent::InstantiateAttributes()
 			NewAttribute.bIsGMCBound = AttributeData.bGMCBound;
 			NewAttribute.bStartFull = AttributeData.bStartFull;
 			NewAttribute.ValueCombineMode = AttributeData.ValueCombineMode;
+			NewAttribute.ValueValidationTolerance = AttributeData.ValueValidationTolerance;
 			NewAttribute.Init();
 			
 			if(AttributeData.bGMCBound){
@@ -4486,8 +4548,24 @@ void UGMC_AbilitySystemComponent::ApplyAbilityAttributeModifier(const FGMCAttrib
 		if(!AffectedAttribute->bIsGMCBound && !HasAuthority()) {
 			return;
 		}
-		
+
+#if !UE_BUILD_SHIPPING
+		const bool bTraced = GMASAttrTickTrace::TickOwner == this && AttributeModifier.AttributeTag == GMASAttrTickTrace::TickTag;
+		const float TracedModifierValue = bTraced ? AttributeModifier.CalculateModifierValue(*AffectedAttribute) : 0.f;
+#endif
+
 		AffectedAttribute->AddModifier(AttributeModifier);
+
+#if !UE_BUILD_SHIPPING
+		if (bTraced)
+		{
+			GMASAttrTickTrace::TickModifiers += FString::Printf(TEXT(" | %s op=%d hist=%d get=%s mdt=%s mod=%s raw=%s"),
+				*GetNameSafe(AttributeModifier.SourceAbilityEffect.Get()), static_cast<int32>(AttributeModifier.Op),
+				AttributeModifier.bRegisterInHistory ? 1 : 0, *GMASAttrTickTrace::FloatBits(AttributeModifier.GetValue()),
+				*GMASAttrTickTrace::FloatBits(AttributeModifier.DeltaTime), *GMASAttrTickTrace::FloatBits(TracedModifierValue),
+				*GMASAttrTickTrace::FloatBits(AffectedAttribute->RawValue));
+		}
+#endif
 	}
 }
 
