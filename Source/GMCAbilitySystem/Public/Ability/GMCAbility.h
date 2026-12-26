@@ -146,7 +146,7 @@ public:
 	void SetOwnerJustTeleported(bool bValue);
 
 	// Tag to identify this ability. Required for setting cooldowns.
-	UPROPERTY(EditAnywhere, meta=(Categories="Ability"), Category = "GMCAbilitySystem")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(Categories="Ability"), Category = "GMCAbilitySystem")
 	FGameplayTag AbilityTag;
 
 	// An Effect that modifies attributes when the ability is activated. PreBeginAbility refuses an
@@ -154,23 +154,23 @@ public:
 	// Periodic cost is judged over one second at activation). The attributes it reads and spends should
 	// be GMC-bound: the gate runs on both sides, and an unbound attribute can differ between client and
 	// server (a Warning is logged once per ability class).
-	UPROPERTY(EditAnywhere, Category = "GMCAbilitySystem")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "GMCAbilitySystem")
 	TSubclassOf<UGMCAbilityEffect> AbilityCost;
 
 	// How long in seconds ability should go on cooldown when activated
 	// Requires AbilityTag to be set
-	UPROPERTY(EditAnywhere, Category = "GMCAbilitySystem")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "GMCAbilitySystem")
 	float CooldownTime = 0.f;
 
 	// If true, the ability will apply the Cooldown when activated
 	// If false, the ability will NOT apply the Cooldown when the ability begins
 	// You can still apply the cooldown manually with CommitAbilityCooldown or CommitAbilityCostAndCooldown
-	UPROPERTY(EditAnywhere, Category = "GMCAbilitySystem")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "GMCAbilitySystem")
 	bool bApplyCooldownAtAbilityBegin{true};
 
 	// If true, more than one instance of this ability can be active at once. If false, the actual activation (but not
 	// the queuing) of an ability will fail if the ability already is active.
-	UPROPERTY(EditAnywhere, Category = "GMCAbilitySystem")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "GMCAbilitySystem")
 	bool bAllowMultipleInstances {false};
 	
 	// True when every attribute the AbilityCost touches would still be >= 0 after all of its modifiers
@@ -242,22 +242,22 @@ public:
 
 	// Tags
 	// Tags that the owner must have to activate the ability. BeginAbility will not be called if the owner does not have these tags.
-	UPROPERTY(EditDefaultsOnly, Category = "GMCAbilitySystem")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "GMCAbilitySystem")
 	FGameplayTagContainer ActivationRequiredTags;
 
-	UPROPERTY(EditDefaultsOnly, Category = "GMCAbilitySystem")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "GMCAbilitySystem")
 	// Tags that the owner must not have to activate ability. BeginAbility will not be called if the owner has these tags.
 	FGameplayTagContainer ActivationBlockedTags;
 
-	UPROPERTY(EditDefaultsOnly, Category = "GMCAbilitySystem", meta=(Categories="Ability"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "GMCAbilitySystem", meta=(Categories="Ability"))
 	// Cancel Abilities with these tags when this ability is activated
 	FGameplayTagContainer CancelAbilitiesWithTag;
 
-	UPROPERTY(EditDefaultsOnly, Category = "GMCAbilitySystem", meta=(Categories="Ability"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "GMCAbilitySystem", meta=(Categories="Ability"))
 	// Prevent Abilities with these tags from activating when this ability is activated
 	FGameplayTagContainer BlockOtherAbility;
 
-	UPROPERTY(EditDefaultsOnly, Category = "GMCAbilitySystem", meta=(Categories="Ability"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "GMCAbilitySystem", meta=(Categories="Ability"))
 	// If those ability are active, they will prevent this ability from activating
 	FGameplayTagContainer BlockedByOtherAbility;
 
@@ -377,7 +377,7 @@ public:
 protected:
 
 	// How long to wait for server to confirm ability before cancelling on client
-	UPROPERTY(AdvancedDisplay, EditDefaultsOnly, Category="GMCAbilitySystem")
+	UPROPERTY(AdvancedDisplay, EditDefaultsOnly, BlueprintReadOnly, Category="GMCAbilitySystem")
 	float ServerConfirmTimeout = 2.f;
 
 private:
@@ -478,7 +478,7 @@ public:
 		return FString::Printf(TEXT("[name: %s] [Tag %s] (%s) | NumTasks %d"), *GetName().Left(30), *AbilityTag.ToString(), *EnumToString(AbilityState), RunningTasks.Num());
 	}
 
-		UPROPERTY(EditDefaultsOnly, Category = "GMCAbilitySystem")
+		UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "GMCAbilitySystem")
 	// Container for a more generalized definition of abilities
 	FGameplayTagContainer AbilityDefinition;
 
@@ -490,15 +490,15 @@ public:
 	TMap<int, FGameplayTag> DeclaredEffectTags;
 
 		// Queries
-	UPROPERTY(EditDefaultsOnly, Category = "GMCAbilitySystem", meta=(DisplayName="Activation Tags Query"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "GMCAbilitySystem", meta=(DisplayName="Activation Tags Query"))
 	// query must match at activation
 	FGameplayTagQuery ActivationQuery;
 
-	UPROPERTY(EditDefaultsOnly, Category = "GMCAbilitySystem", meta=(DisplayName="Cancel Ability via Definition Query"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "GMCAbilitySystem", meta=(DisplayName="Cancel Ability via Definition Query"))
 	// Cancel (abnormal end) every active ability whose AbilityDefinition matches when this ability begins
 	FGameplayTagQuery EndOtherAbilitiesQuery;
 
-	UPROPERTY(EditDefaultsOnly, Category = "GMCAbilitySystem", meta=(DisplayName="End Other Abilities On Begin (Definition Query)"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "GMCAbilitySystem", meta=(DisplayName="End Other Abilities On Begin (Definition Query)"))
 	// At BeginAbility, every active ability whose AbilityDefinition matches is cancelled. It
 	// blocks nothing; the name is kept for asset compatibility.
 	FGameplayTagQuery BlockOtherAbilitiesQuery;
