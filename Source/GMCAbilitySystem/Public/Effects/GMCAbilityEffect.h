@@ -308,7 +308,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "GMCAbilitySystem")
 	FGMCAbilityEffectData EffectData;
 
-	UPROPERTY(EditDefaultsOnly, Category = "GMCAbilitySystem")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "GMCAbilitySystem")
 	bool bCallOnAttributeModifierApplication = false;
 
 	UFUNCTION(BlueprintCallable, Category = "GMCAbilitySystem")
