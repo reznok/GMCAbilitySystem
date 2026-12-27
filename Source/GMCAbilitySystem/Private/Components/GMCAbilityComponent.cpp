@@ -1326,11 +1326,15 @@ void UGMC_AbilitySystemComponent::GenPredictionTick(float DeltaTime)
 	{
 		// Server processes client output payloads
 		const FGMC_PawnState OutputState = GMCMovementComponent->SV_GetLastClientData().OutputState;
-		const FInstancedStruct ClientPayloadOperationData = GMCMovementComponent->GetBoundInstancedStruct(BoundQueueV2.BI_OperationData, OutputState);
-		ServerProcessOperationResends(true);
-		if (!ShouldDebugDropClientOperation(ClientPayloadOperationData))
+		// A proxy move can run before the first client move: the bound array is then empty (same guard as GenAncillaryTick).
+		if (OutputState.InstancedStruct.Num() > BoundQueueV2.BI_OperationData)
 		{
-			ServerProcessOperation(ClientPayloadOperationData, true);
+			const FInstancedStruct ClientPayloadOperationData = GMCMovementComponent->GetBoundInstancedStruct(BoundQueueV2.BI_OperationData, OutputState);
+			ServerProcessOperationResends(true);
+			if (!ShouldDebugDropClientOperation(ClientPayloadOperationData))
+			{
+				ServerProcessOperation(ClientPayloadOperationData, true);
+			}
 		}
 	}
 	else
